@@ -29,6 +29,8 @@ run.log
 .idea
 .vscode
 helm/
+# Compose stack: its .env, app.env and config/ hold secrets and real names.
+docker/compose/
 agent-transcripts
 README.md
 

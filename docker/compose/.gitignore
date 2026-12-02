@@ -1,0 +1,6 @@
+# Filled-in copies of the examples. Roster and staff carry real names.
+.env
+app.env
+config/*
+!config/README.md
+compose.override.yaml
