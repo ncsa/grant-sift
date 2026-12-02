@@ -36,6 +36,21 @@ as ConfigMaps). If this repo was ever public or shared with the real files
 committed, scrub history before relying on “gitignored now” — old commits still
 contain them.
 
+Install the commit and push hooks once per clone:
+
+```bash
+pre-commit install
+```
+
+On each commit, [gitleaks](https://github.com/gitleaks/gitleaks) scans the
+staged changes for keys and passwords, and a path check refuses `.env` files,
+the roster and staff files, `Projects/`, databases and key files, including
+ones forced past `.gitignore` with `git add -f`. On each push, gitleaks scans
+every commit the remote does not have yet, so a commit made with `--no-verify`
+is still caught before it leaves the machine. A reviewed false positive goes in
+`.gitleaksignore` by fingerprint. Scan the whole history with
+`gitleaks git --redact --log-opts="--all" .`.
+
 ### Profile: who this deployment is for
 
 Nothing about the group is written in code. `config/profile.yaml` holds the

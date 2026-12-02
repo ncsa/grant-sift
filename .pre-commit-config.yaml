@@ -1,0 +1,58 @@
+# Secret and private-file checks, on every commit and every push.
+#
+#   pre-commit install        # once per clone; installs both hook types below
+#
+# Bypassing with --no-verify on commit is still caught at push: the push hook
+# scans every commit the remote does not have yet, not just the last one.
+default_install_hook_types: [pre-commit, pre-push]
+
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      # Staged changes, before the commit exists.
+      - id: gitleaks
+        stages: [pre-commit]
+      # Every commit about to be pushed that the remote lacks.
+      - id: gitleaks
+        name: gitleaks (commits being pushed)
+        stages: [pre-push]
+        entry: scripts/hooks/gitleaks-pre-push.sh
+        pass_filenames: false
+        always_run: true
+
+  - repo: local
+    hooks:
+      # .gitignore keeps these out of `git add .`, but not out of `git add -f`
+      # or a mistyped ignore rule. Real names, addresses and keys live in
+      # them; refuse them outright. Deleting one is still allowed.
+      - id: no-private-files
+        name: no private files (env, roster, staff, proposals, databases, keys)
+        language: fail
+        entry: >-
+          These files must never be committed: they hold secrets or real
+          names. Unstage them (git restore --staged <file>); if one is
+          already in history, rotate whatever it contained.
+        stages: [pre-commit, pre-push]
+        files: |
+          (?x)(
+              (^|/)\.env(\.[^/]*)?$
+            | (^|/)app\.env$
+            | (^|/)\.envrc$
+            | (^|/)compose\.override\.ya?ml$
+            | ^config/roster(\.[^/]+)?\.yaml$
+            | ^config/(staff|ncsa_staff|contacts)\.yaml$
+            | ^docker/compose/config/(?!README\.md$)
+            | ^[Pp]rojects/
+            | \.(db|sqlite3?)(-journal|-wal|-shm)?$
+            | (^|/)(values-)?secrets\.ya?ml$
+            | (^|/)credentials\.json$
+            | \.(pem|key|p12|pfx)$
+            | (^|/)id_(rsa|ecdsa|ed25519)$
+          )
+        exclude: |
+          (?x)(
+              (^|/)\.env\.example$
+            | ^config/roster\.example\.yaml$
+            | (^|/)values-secrets\.example\.ya?ml$
+          )
