@@ -7,9 +7,11 @@ RSS feed. A model scores each open call against the group's profile and its
 roster of past collaborators, and the result is served as a dashboard, email
 digests, and an MCP server for Claude.
 
-The aim is not the obvious cyberinfrastructure calls, which everyone sees. It
-is the domain solicitation with a software or data requirement buried inside
-it, where a PI will need a partner and does not yet know it.
+What counts as a fit is yours to define. One profile file says who the
+instance is for, what the model scores on, and which digests go out, so each
+group gets its own bespoke instance without code changes. The repo ships
+profiles for an NCSA research group, the IN-CORE resilience community, and a general
+university researcher.
 
 **Docs:** the [wiki](https://github.com/ncsa/grant-sift/wiki) covers how it
 works, using it from Claude, deployment, auth, cost, and the roadmap.
