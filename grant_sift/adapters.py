@@ -426,6 +426,9 @@ def foundation_page(conn, name, url, force=False, min_text=None):
         return None  # hash before you spend; NOT the same as finding nothing
 
     calls = llm.extract_calls(text, name, conn)
+    # Only now is the page read. If the model call raised, nothing is stored
+    # and the next run tries the page again (#90).
+    db.record_page(conn, url, text)
     records = []
     for c in calls:
         program = (c.get("program_name") or "").strip()

@@ -316,8 +316,8 @@ class ListingPages(Base):
         self.add({"id": f"fnd:{db.synthetic_id(page, title)}", "source": "Illinois Research Board",
                   "title": title, "url": NIH_URL})
         self.conn.execute("UPDATE opportunities SET page_url = NULL")
-        db.page_changed(self.conn, "https://research.illinois.edu/rfp/other", "x")
-        db.page_changed(self.conn, page, "y")
+        db.record_page(self.conn, "https://research.illinois.edu/rfp/other", "x")
+        db.record_page(self.conn, page, "y")
         self.assertEqual(db.fill_page_urls(self.conn), 1)
         self.assertEqual(self.conn.execute("SELECT page_url FROM opportunities").fetchone()[0], page)
 
