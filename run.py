@@ -133,15 +133,15 @@ def cmd_digest(conn, args):
     msg = EmailMessage()
     msg["Subject"] = f"Grant Sift: {args.feed} ({len(items)} new)"
     msg["From"] = SMTP_FROM
-    # Subscribers go in Bcc, never To (#92): with them in To, every recipient
-    # saw every other subscriber's address. send_message delivers to Bcc and
-    # strips the header before sending, so each person gets one email and
-    # sees only the sender.
+    # Subscribers are the envelope only, never a header (#92): with them in
+    # To, every recipient saw every other subscriber's address. To shows the
+    # sender for display, but is not delivered to: to_addrs replaces the
+    # recipients send_message would otherwise read from the headers, so the
+    # sender address, which may have no mailbox, gets no copy to bounce.
     msg["To"] = SMTP_FROM
-    msg["Bcc"] = ", ".join(subscribers)
     msg.set_content(body)
     with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=60) as s:
-        s.send_message(msg)
+        s.send_message(msg, to_addrs=subscribers)
     pipeline.mark_sent(conn, args.feed, items)
     print(f"\nsent to {len(subscribers)} subscriber(s)")
 

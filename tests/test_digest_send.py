@@ -64,9 +64,11 @@ class DigestSend(unittest.TestCase):
         self.assertEqual(len(CapturingSMTP.sent), 1, "one message per digest")
         return CapturingSMTP.sent[0]
 
-    def test_every_subscriber_is_on_the_envelope(self):
+    def test_envelope_is_exactly_the_subscribers(self):
+        # Not the sender: SMTP_FROM may have no mailbox, and a copy sent to it
+        # bounces every night.
         _, to_addrs, _ = self.send()
-        self.assertEqual(sorted(a for a in to_addrs if a in SUBSCRIBERS), SUBSCRIBERS)
+        self.assertEqual(sorted(to_addrs), SUBSCRIBERS)
 
     def test_no_subscriber_address_in_any_header(self):
         _, _, raw = self.send()
