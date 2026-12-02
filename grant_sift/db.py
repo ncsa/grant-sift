@@ -939,19 +939,38 @@ def record_source_run(conn, name, kind, url, ok, yielded=0, error=None, unchange
              last_error=excluded.last_error""",
         (name, kind, url, ts, ts if ok else None, yielded, streak, error, 1 if ok else 0),
     )
+    # The next source starts with network fetches. Left open, this write held
+    # SQLite's one write lock through them, and dashboard saves failed with
+    # "database is locked" (#90).
+    conn.commit()
 
 
 def page_changed(conn, url: str, text: str) -> bool:
-    """Hash before you spend. Skip the model call when a page has not moved."""
-    h = hash_text(text)
+    """Hash before you spend. Skip the model call when a page has not moved.
+
+    Read only. The hash is stored by record_page once the page has been read.
+    Storing it here (#90) held the write lock across every fetch and model
+    call that followed, minutes for a sitemap, and marked a page whose
+    extraction then failed as read, so it was skipped until the page changed.
+    """
     row = conn.execute("SELECT content_hash FROM page_cache WHERE url = ?", (url,)).fetchone()
+    return row is None or row["content_hash"] != hash_text(text)
+
+
+def record_page(conn, url: str, text: str) -> None:
+    """Remember a page as read, after its calls were extracted.
+
+    Commits at once, so the write lock is never held into the next fetch or
+    model call. That also commits the llm_events row an extraction on a
+    backup model leaves behind.
+    """
     conn.execute(
         """INSERT INTO page_cache (url, content_hash, fetched_at) VALUES (?,?,?)
            ON CONFLICT(url) DO UPDATE SET content_hash=excluded.content_hash,
                                           fetched_at=excluded.fetched_at""",
-        (url, h, now()),
+        (url, hash_text(text), now()),
     )
-    return row is None or row["content_hash"] != h
+    conn.commit()
 
 
 def unassessed(conn, limit: int = 200):
