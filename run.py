@@ -133,7 +133,12 @@ def cmd_digest(conn, args):
     msg = EmailMessage()
     msg["Subject"] = f"Grant Sift: {args.feed} ({len(items)} new)"
     msg["From"] = SMTP_FROM
-    msg["To"] = ", ".join(subscribers)
+    # Subscribers go in Bcc, never To (#92): with them in To, every recipient
+    # saw every other subscriber's address. send_message delivers to Bcc and
+    # strips the header before sending, so each person gets one email and
+    # sees only the sender.
+    msg["To"] = SMTP_FROM
+    msg["Bcc"] = ", ".join(subscribers)
     msg.set_content(body)
     with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=60) as s:
         s.send_message(msg)
