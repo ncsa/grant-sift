@@ -1,0 +1,7 @@
+# Reviewed gitleaks findings that are not secrets, one fingerprint per line
+# (commit:file:rule:line). Add a line only after looking at the match; a new
+# secret elsewhere, even on the same line in a later commit, is still caught.
+
+# jdbc:postgresql://keycloak-db:5432/keycloak, a host and port read as a
+# credential. The password is the ${KEYCLOAK_DB_PASSWORD} placeholder.
+1ea921334c51fd9bdb31dbde9154da65d357ca0c:docker/compose/compose.yaml:generic-api-key:132
