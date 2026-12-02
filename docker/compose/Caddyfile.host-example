@@ -1,0 +1,34 @@
+# For a host that already runs a Caddy of its own. Add this block to that
+# Caddyfile, put your GRANT_SIFT_DOMAIN in place of the address, and
+# `caddy reload`. Grant Sift's stack runs without the caddy profile and
+# publishes oauth2-proxy on 127.0.0.1:${GRANT_SIFT_HTTP_PORT:-4180} and the
+# bundled Keycloak on 127.0.0.1:${KEYCLOAK_HTTP_PORT:-8081} and Grafana on
+# 127.0.0.1:${GRAFANA_HTTP_PORT:-3000}.
+#
+# If that Caddy is itself a container, 127.0.0.1 is the container, not the
+# host: use host.docker.internal (add extra_hosts: host-gateway) or attach it to
+# this stack's network and point at oauth2-proxy:4180, keycloak:8080 and grafana:3000.
+
+grant-sift.example.edu {
+	encode zstd gzip
+
+	# Only with the keycloak profile.
+	redir /auth /auth/
+	handle /auth/* {
+		reverse_proxy 127.0.0.1:8081
+	}
+
+	# Grafana (grafana profile), under /grafana. It does its own Keycloak
+	# login and anonymous viewing, so it does not go through oauth2-proxy.
+	redir /grafana /grafana/
+	handle /grafana/* {
+		reverse_proxy 127.0.0.1:3000
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:4180 {
+			# Chat answers stream; don't buffer them.
+			flush_interval -1
+		}
+	}
+}

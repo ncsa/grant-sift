@@ -1,0 +1,275 @@
+# Grant Sift on a single Docker host. See README.md in this directory.
+#
+#   cp .env.example .env     # domain and secrets
+#   docker compose up -d
+#
+# Which optional services run is COMPOSE_PROFILES in .env:
+#   caddy     takes :80/:443 and gets a certificate. Leave it out when the host
+#             already runs a reverse proxy; point that at the published ports.
+#   keycloak  bundled Keycloak (+ Postgres) at https://<domain>/auth, with the
+#             realm and clients created on first start. Leave it out and set
+#             KEYCLOAK_URL to use a Keycloak you already have.
+#   grafana   Grafana at https://<domain>/grafana, with the Ops & Signal board
+#             from helm/grant-sift/dashboards and Keycloak login, as on
+#             software-dev.
+#
+# Nothing here names a host. GRANT_SIFT_DOMAIN is the only place the public
+# name lives; the public URL, OAuth callback, Keycloak URL and Caddy site are
+# all derived from it.
+
+name: ${COMPOSE_PROJECT_NAME:-grant-sift}
+
+x-required:
+  # Interpolation fails loudly instead of starting a stack with no domain.
+  domain: &domain ${GRANT_SIFT_DOMAIN:?set GRANT_SIFT_DOMAIN in .env}
+
+services:
+  app:
+    image: ${GRANT_SIFT_IMAGE:-ghcr.io/ncsa/grant-sift}:${GRANT_SIFT_TAG:-main}
+    build:
+      context: ../..
+    restart: unless-stopped
+    # Not published: the only way in is through oauth2-proxy, which is what
+    # makes the identity headers below trustworthy.
+    expose:
+      - "8080"
+    environment:
+      GRANT_SIFT_DB: /data/grant-sift.db
+      GRANT_SIFT_PUBLIC_URL: ${GRANT_SIFT_PUBLIC_URL:-https://${GRANT_SIFT_DOMAIN}}
+      # Advertised to MCP clients as where to log in, so the public URL.
+      GRANT_SIFT_OIDC_ISSUER: ${KEYCLOAK_URL:-https://${GRANT_SIFT_DOMAIN}/auth}/realms/${KEYCLOAK_REALM:-Grant-Sift}
+      # Header auth from oauth2-proxy, trusted only from this stack's own
+      # network (pinned below so the CIDR is known in advance).
+      GRANT_SIFT_AUTH: proxy
+      GRANT_SIFT_TRUSTED_PROXIES: ${GRANT_SIFT_SUBNET:-172.30.87.0/24}
+      GRANT_SIFT_AUTH_USER_HEADER: x-forwarded-preferred-username
+      GRANT_SIFT_AUTH_EMAIL_HEADER: x-forwarded-email
+      GRANT_SIFT_AUTH_NAME_HEADER: x-forwarded-preferred-username
+      GRANT_SIFT_AUTH_GROUPS_HEADER: x-forwarded-groups
+      GRANT_SIFT_AUTH_REQUIRED_GROUP: ${GRANT_SIFT_AUTH_REQUIRED_GROUP:-}
+      GRANT_SIFT_LLM_BASE_URL: ${GRANT_SIFT_LLM_BASE_URL:-https://lumen.ncsa.illinois.edu/v1}
+      GRANT_SIFT_LLM_NAME: ${GRANT_SIFT_LLM_NAME:-NCSA Lumen}
+      GRANT_SIFT_LLM_MODEL: ${GRANT_SIFT_LLM_MODEL:-gemma-4-31b-it}
+      GRANT_SIFT_LLM_MODELS: ${GRANT_SIFT_LLM_MODELS:-}
+      GRANT_SIFT_LLM_THINKING: ${GRANT_SIFT_LLM_THINKING:-off}
+      GRANT_SIFT_LLM_API_KEY: ${GRANT_SIFT_LLM_API_KEY:-}
+      GRANT_SIFT_SAM_API_KEY: ${GRANT_SIFT_SAM_API_KEY:-}
+      GRANT_SIFT_SMTP_HOST: ${GRANT_SIFT_SMTP_HOST:-}
+      GRANT_SIFT_SMTP_PORT: ${GRANT_SIFT_SMTP_PORT:-25}
+      GRANT_SIFT_FROM: ${GRANT_SIFT_FROM:-grant-sift@example.com}
+      # Nightly pipeline runs inside this container; SQLite has one writer.
+      # `-` not `:-`: an empty GRANT_SIFT_DAILY_AT in .env turns it off.
+      GRANT_SIFT_DAILY_AT: ${GRANT_SIFT_DAILY_AT-04:00}
+      GRANT_SIFT_DAILY_TZ: ${GRANT_SIFT_DAILY_TZ:-America/Chicago}
+      GRANT_SIFT_DAILY_CATCHUP: ${GRANT_SIFT_DAILY_CATCHUP:-on}
+      # Header link to the Ops & Signal board. `-` not `:-`: set it empty in
+      # .env to hide the link (e.g. without the grafana profile).
+      GRANT_SIFT_GRAFANA_URL: "${GRANT_SIFT_GRAFANA_URL-${GRANT_SIFT_PUBLIC_URL:-https://${GRANT_SIFT_DOMAIN}}/grafana/d/grant-sift-ops-signal?orgId=1&from=now-90d&to=now&theme=light&refresh=5m}"
+    # Any other GRANT_SIFT_* tuning (rate limits, timeouts) goes here.
+    env_file:
+      - path: app.env
+        required: false
+    volumes:
+      - data:/data
+      # The roster is deployment config, never in the image. Missing file is
+      # an error at `up`, not a silently created directory.
+      - type: bind
+        source: ${GRANT_SIFT_ROSTER_FILE:-./config/roster.yaml}
+        target: /app/config/roster.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+    # Uvicorn drains for GRANT_SIFT_GRACEFUL_SHUTDOWN (10s) on SIGTERM.
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    networks:
+      grant-sift:
+        # The Service name on Kubernetes. Grafana's datasource and the shipped
+        # dashboard call http://grant-sift:8080, so they work here unchanged.
+        aliases: [grant-sift]
+
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:${OAUTH2_PROXY_TAG:-v7.12.0}
+    restart: unless-stopped
+    command: ["--config=/etc/oauth2-proxy/oauth2-proxy.cfg"]
+    environment:
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_CLIENT_ID: ${OAUTH2_PROXY_CLIENT_ID:-grant-sift}
+      OAUTH2_PROXY_CLIENT_SECRET: ${OAUTH2_PROXY_CLIENT_SECRET:?set OAUTH2_PROXY_CLIENT_SECRET in .env}
+      OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_COOKIE_SECRET:?set OAUTH2_PROXY_COOKIE_SECRET in .env}
+      OAUTH2_PROXY_REDIRECT_URL: ${GRANT_SIFT_PUBLIC_URL:-https://${GRANT_SIFT_DOMAIN}}/oauth2/callback
+      # Only false for plain-http testing on localhost.
+      OAUTH2_PROXY_COOKIE_SECURE: ${OAUTH2_PROXY_COOKIE_SECURE:-true}
+      # Endpoints are spelled out instead of discovered. The browser goes to
+      # the public login URL; the proxy's own calls (token, keys, userinfo) go
+      # straight to Keycloak, which with the bundled one never leaves this
+      # network and so does not depend on the host reaching its own public
+      # name. Tokens still carry the public issuer, which is checked.
+      OAUTH2_PROXY_SKIP_OIDC_DISCOVERY: "true"
+      OAUTH2_PROXY_OIDC_ISSUER_URL: ${KEYCLOAK_URL:-https://${GRANT_SIFT_DOMAIN}/auth}/realms/${KEYCLOAK_REALM:-Grant-Sift}
+      OAUTH2_PROXY_LOGIN_URL: ${KEYCLOAK_URL:-https://${GRANT_SIFT_DOMAIN}/auth}/realms/${KEYCLOAK_REALM:-Grant-Sift}/protocol/openid-connect/auth
+      OAUTH2_PROXY_REDEEM_URL: ${KEYCLOAK_INTERNAL_URL:-${KEYCLOAK_URL:-http://keycloak:8080/auth}}/realms/${KEYCLOAK_REALM:-Grant-Sift}/protocol/openid-connect/token
+      OAUTH2_PROXY_OIDC_JWKS_URL: ${KEYCLOAK_INTERNAL_URL:-${KEYCLOAK_URL:-http://keycloak:8080/auth}}/realms/${KEYCLOAK_REALM:-Grant-Sift}/protocol/openid-connect/certs
+      OAUTH2_PROXY_PROFILE_URL: ${KEYCLOAK_INTERNAL_URL:-${KEYCLOAK_URL:-http://keycloak:8080/auth}}/realms/${KEYCLOAK_REALM:-Grant-Sift}/protocol/openid-connect/userinfo
+      OAUTH2_PROXY_VALIDATE_URL: ${KEYCLOAK_INTERNAL_URL:-${KEYCLOAK_URL:-http://keycloak:8080/auth}}/realms/${KEYCLOAK_REALM:-Grant-Sift}/protocol/openid-connect/userinfo
+    volumes:
+      - ./oauth2-proxy.cfg:/etc/oauth2-proxy/oauth2-proxy.cfg:ro
+    depends_on:
+      app:
+        condition: service_started
+    # For a reverse proxy already on the host. Loopback by default so the
+    # proxy is the only way in from outside.
+    ports:
+      - "${GRANT_SIFT_BIND:-127.0.0.1}:${GRANT_SIFT_HTTP_PORT:-4180}:4180"
+    networks: [grant-sift]
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:${KEYCLOAK_TAG:-26.4}
+    profiles: [keycloak]
+    restart: unless-stopped
+    # --import-realm creates the realm from keycloak/realm.json on first start
+    # and skips it once the realm exists; later edits go through the admin
+    # console at https://<domain>/auth/admin.
+    command: ["start", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      # Host and port, not a credential; the password is KC_DB_PASSWORD.
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak  # gitleaks:allow
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-}
+      # Served under /auth on the app's own domain, so no second DNS name.
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HOSTNAME: ${KEYCLOAK_URL:-https://${GRANT_SIFT_DOMAIN}/auth}
+      # oauth2-proxy talks to it over the stack network on plain http.
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_PROXY_TRUSTED_ADDRESSES: ${GRANT_SIFT_SUBNET:-172.30.87.0/24}
+      KC_HEALTH_ENABLED: "true"
+      # First admin, created only when the database is empty.
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
+      # Placeholders in keycloak/realm.json.
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-Grant-Sift}
+      OAUTH2_PROXY_CLIENT_ID: ${OAUTH2_PROXY_CLIENT_ID:-grant-sift}
+      OAUTH2_PROXY_CLIENT_SECRET: ${OAUTH2_PROXY_CLIENT_SECRET}
+      GRANT_SIFT_PUBLIC_URL: ${GRANT_SIFT_PUBLIC_URL:-https://${GRANT_SIFT_DOMAIN}}
+      GRANT_SIFT_MCP_CALLBACK_PORT: ${GRANT_SIFT_MCP_CALLBACK_PORT:-33418}
+      # Required even without the grafana profile: an empty value would import
+      # the grant-sift-grafana client with an empty, guessable secret.
+      GRAFANA_OAUTH_CLIENT_SECRET: ${GRAFANA_OAUTH_CLIENT_SECRET:?set GRAFANA_OAUTH_CLIENT_SECRET in .env}
+    volumes:
+      - ./keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    # For a reverse proxy already on the host: route /auth/* here.
+    ports:
+      - "${GRANT_SIFT_BIND:-127.0.0.1}:${KEYCLOAK_HTTP_PORT:-8081}:8080"
+    networks: [grant-sift]
+
+  keycloak-db:
+    image: postgres:${KEYCLOAK_DB_TAG:-17-alpine}
+    profiles: [keycloak]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-}
+    volumes:
+      - keycloak_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [grant-sift]
+
+  # Same settings as values-software-dev.yaml's grafana block, served under
+  # /grafana on the app's domain instead of a host of its own.
+  grafana:
+    image: grafana/grafana:${GRAFANA_TAG:-12.3.1}
+    profiles: [grafana]
+    restart: unless-stopped
+    environment:
+      GF_SERVER_ROOT_URL: ${GRANT_SIFT_PUBLIC_URL:-https://${GRANT_SIFT_DOMAIN}}/grafana/
+      GF_SERVER_DOMAIN: *domain
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      # Break-glass local admin; day to day, sign in with Keycloak.
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      # Required: empty would leave Grafana's well-known default. Used on first
+      # start only; after that, change it in Grafana.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_PLUGINS_PREINSTALL_SYNC: yesoreyeram-infinity-datasource
+      GF_USERS_AUTO_ASSIGN_ORG_ROLE: Editor
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
+      GF_SECURITY_COOKIE_SAMESITE: none
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: "false"
+      GF_AUTH_OAUTH_AUTO_LOGIN: "false"
+      # Anyone can view the board, so the app's header link needs no Grafana
+      # login. Editing needs Keycloak or the admin. "false" makes it private.
+      GF_AUTH_ANONYMOUS_ENABLED: ${GRAFANA_ANONYMOUS:-true}
+      GF_AUTH_ANONYMOUS_ORG_NAME: Main Org.
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_GENERIC_OAUTH_ENABLED: "true"
+      GF_AUTH_GENERIC_OAUTH_NAME: Keycloak
+      GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP: "true"
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: grant-sift-grafana
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: ${GRAFANA_OAUTH_CLIENT_SECRET}
+      GF_AUTH_GENERIC_OAUTH_SCOPES: openid email profile
+      GF_AUTH_GENERIC_OAUTH_EMAIL_ATTRIBUTE_PATH: email
+      GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH: preferred_username
+      GF_AUTH_GENERIC_OAUTH_NAME_ATTRIBUTE_PATH: name
+      GF_AUTH_GENERIC_OAUTH_USE_PKCE: "true"
+      # Browser to the public login page; Grafana's own calls stay internal,
+      # as with oauth2-proxy.
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: ${KEYCLOAK_URL:-https://${GRANT_SIFT_DOMAIN}/auth}/realms/${KEYCLOAK_REALM:-Grant-Sift}/protocol/openid-connect/auth
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: ${KEYCLOAK_INTERNAL_URL:-${KEYCLOAK_URL:-http://keycloak:8080/auth}}/realms/${KEYCLOAK_REALM:-Grant-Sift}/protocol/openid-connect/token
+      GF_AUTH_GENERIC_OAUTH_API_URL: ${KEYCLOAK_INTERNAL_URL:-${KEYCLOAK_URL:-http://keycloak:8080/auth}}/realms/${KEYCLOAK_REALM:-Grant-Sift}/protocol/openid-connect/userinfo
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      # The chart's dashboards, not a copy: one file to edit for both.
+      - ../../helm/grant-sift/dashboards:/var/lib/grafana/dashboards/grant-sift:ro
+    depends_on: [app]
+    # For a reverse proxy already on the host: route /grafana/* here.
+    ports:
+      - "${GRANT_SIFT_BIND:-127.0.0.1}:${GRAFANA_HTTP_PORT:-3000}:3000"
+    networks: [grant-sift]
+
+  # Only with the caddy profile, on hosts where nothing else owns :80/:443.
+  caddy:
+    image: caddy:${CADDY_TAG:-2.10-alpine}
+    profiles: [caddy]
+    restart: unless-stopped
+    environment:
+      GRANT_SIFT_DOMAIN: *domain
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [oauth2-proxy]
+    networks: [grant-sift]
+
+networks:
+  grant-sift:
+    ipam:
+      config:
+        - subnet: ${GRANT_SIFT_SUBNET:-172.30.87.0/24}
+
+volumes:
+  data:
+  keycloak_db:
+  grafana_data:
+  caddy_data:
+  caddy_config:

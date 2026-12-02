@@ -1,0 +1,28 @@
+# Bundled Caddy (caddy profile). Gets a Let's Encrypt certificate for
+# GRANT_SIFT_DOMAIN on its own; DNS must already point here and :80/:443 must
+# be reachable. GRANT_SIFT_DOMAIN=localhost gets Caddy's internal CA instead,
+# for testing.
+{$GRANT_SIFT_DOMAIN} {
+	encode zstd gzip
+
+	# Bundled Keycloak (keycloak profile), on the same name under /auth.
+	redir /auth /auth/
+	handle /auth/* {
+		reverse_proxy keycloak:8080
+	}
+
+	# Grafana (grafana profile), under /grafana. It does its own Keycloak
+	# login and anonymous viewing, so it does not go through oauth2-proxy.
+	redir /grafana /grafana/
+	handle /grafana/* {
+		reverse_proxy grafana:3000
+	}
+
+	# Everything else goes through the login gate.
+	handle {
+		reverse_proxy oauth2-proxy:4180 {
+			# Chat answers stream; don't buffer them.
+			flush_interval -1
+		}
+	}
+}

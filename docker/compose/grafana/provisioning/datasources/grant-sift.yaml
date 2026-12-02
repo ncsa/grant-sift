@@ -1,0 +1,15 @@
+# Same datasource as the Helm chart (helm/grant-sift/values.yaml, grafana.datasources).
+# The app container answers to "grant-sift" on the stack network, so the
+# shipped dashboard's URLs work unchanged.
+apiVersion: 1
+datasources:
+  - name: Grant Sift Stats
+    uid: grant-sift-stats
+    type: yesoreyeram-infinity-datasource
+    access: proxy
+    isDefault: true
+    editable: true
+    jsonData:
+      auth_method: none
+      allowed_hosts:
+        - http://grant-sift:8080

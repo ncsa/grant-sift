@@ -106,6 +106,10 @@ kubectl -n grant-sift-general create configmap grant-sift-profile \
 # roster ConfigMap and secrets; then helm upgrade --install as below.
 ```
 
+Without Kubernetes, the same stack runs under Docker Compose on one host, with
+its own Keycloak and Caddy if the host has none:
+[docker/compose/README.md](docker/compose/README.md).
+
 To skip re-crawling, seed its database from a copy of an existing one with the
 group's own state removed, then re-score:
 
