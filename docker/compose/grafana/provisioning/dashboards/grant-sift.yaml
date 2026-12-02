@@ -1,0 +1,9 @@
+# Loads helm/grant-sift/dashboards/*.json, the same files the chart ships, into
+# the "Grant Sift" folder. Edit the JSON there and restart Grafana to update.
+apiVersion: 1
+providers:
+  - name: grant-sift
+    folder: Grant Sift
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards/grant-sift

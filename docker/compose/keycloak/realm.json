@@ -10,7 +10,9 @@
   "verifyEmail": false,
   "bruteForceProtected": true,
   "groups": [
-    { "name": "grant-sift-users" }
+    {
+      "name": "grant-sift-users"
+    }
   ],
   "clients": [
     {
@@ -25,8 +27,12 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "redirectUris": ["${GRANT_SIFT_PUBLIC_URL}/oauth2/callback"],
-      "webOrigins": ["${GRANT_SIFT_PUBLIC_URL}"],
+      "redirectUris": [
+        "${GRANT_SIFT_PUBLIC_URL}/oauth2/callback"
+      ],
+      "webOrigins": [
+        "${GRANT_SIFT_PUBLIC_URL}"
+      ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "${GRANT_SIFT_PUBLIC_URL}/*"
@@ -55,7 +61,9 @@
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
-      "redirectUris": ["http://localhost:${GRANT_SIFT_MCP_CALLBACK_PORT}/callback"],
+      "redirectUris": [
+        "http://localhost:${GRANT_SIFT_MCP_CALLBACK_PORT}/callback"
+      ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "access.token.lifespan": "900"
@@ -84,6 +92,29 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "grant-sift-grafana",
+      "name": "Grant Sift Grafana",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${GRAFANA_OAUTH_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "${GRANT_SIFT_PUBLIC_URL}/grafana/login/generic_oauth"
+      ],
+      "webOrigins": [
+        "${GRANT_SIFT_PUBLIC_URL}"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${GRANT_SIFT_PUBLIC_URL}/grafana/*"
+      }
     }
   ]
 }

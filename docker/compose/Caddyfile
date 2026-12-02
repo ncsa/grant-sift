@@ -11,6 +11,13 @@
 		reverse_proxy keycloak:8080
 	}
 
+	# Grafana (grafana profile), under /grafana. It does its own Keycloak
+	# login and anonymous viewing, so it does not go through oauth2-proxy.
+	redir /grafana /grafana/
+	handle /grafana/* {
+		reverse_proxy grafana:3000
+	}
+
 	# Everything else goes through the login gate.
 	handle {
 		reverse_proxy oauth2-proxy:4180 {
