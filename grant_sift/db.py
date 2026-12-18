@@ -127,6 +127,22 @@ CREATE TABLE IF NOT EXISTS source_entries (
     retired      INTEGER DEFAULT 0      -- hidden from ingest without losing it
 );
 
+-- Our own people, added through the dashboard. The other half of
+-- config/staff.yaml, merged with it by pipeline.load_staff. Never roster
+-- parties: see load_staff.
+CREATE TABLE IF NOT EXISTS staff_entries (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    as_written   TEXT NOT NULL,         -- join key for our_contact; the name, from the dashboard
+    name         TEXT NOT NULL,
+    email        TEXT NOT NULL UNIQUE,  -- lowercased; the uniqueness guarantee
+    title        TEXT,
+    office       TEXT,
+    note         TEXT,
+    created_by   TEXT,
+    created_at   TEXT,
+    retired      INTEGER DEFAULT 0      -- hidden from the merge without losing it
+);
+
 CREATE TABLE IF NOT EXISTS subscribers (
     email       TEXT,
     feed        TEXT,
@@ -1298,6 +1314,40 @@ def add_roster_entry(conn, entry: dict, created_by=None) -> int:
     )
     # Without this the insert is rolled back when the caller closes the
     # connection, after the API has already answered ok with the new id.
+    conn.commit()
+    return int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+
+
+def staff_additions(conn):
+    """Dashboard-added staff, shaped like the config/staff.yaml entries."""
+    return [
+        {"id": r["id"], "as_written": r["as_written"], "name": r["name"],
+         "email": r["email"], "title": r["title"], "office": r["office"],
+         "note": r["note"], "created_by": r["created_by"],
+         "created_at": r["created_at"], "origin": "dashboard"}
+        for r in conn.execute(
+            """SELECT id, as_written, name, email, title, office, note,
+                      created_by, created_at
+               FROM staff_entries WHERE retired = 0 ORDER BY created_at""")
+    ]
+
+
+def staff_exists(conn, email: str):
+    """The dashboard-added half of the duplicate check. Returns the row or None."""
+    return conn.execute(
+        "SELECT id, name, email, retired FROM staff_entries WHERE email = ?",
+        ((email or "").strip().lower(),)).fetchone()
+
+
+def add_staff_entry(conn, entry: dict, created_by=None) -> int:
+    conn.execute(
+        """INSERT INTO staff_entries
+             (as_written, name, email, title, office, note, created_by, created_at)
+           VALUES (?,?,?,?,?,?,?,?)""",
+        (entry.get("as_written") or entry["name"], entry["name"],
+         entry["email"].strip().lower(), entry.get("title"), entry.get("office"),
+         entry.get("note"), created_by, now()),
+    )
     conn.commit()
     return int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
 

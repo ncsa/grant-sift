@@ -44,6 +44,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
+import yaml
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -398,6 +399,127 @@ def roster_retire(request: Request, entry_id: int):
         conn.close()
 
 
+@app.get("/api/staff")
+def staff_list(request: Request):
+    """Our own people, both halves: config/staff.yaml and the dashboard's.
+
+    Browsable for the same reason as the roster: a list you cannot read back
+    gets the same person added twice. One row per person, not per spelling.
+    The file keys some people under several `as_written` spellings so an
+    imported spreadsheet's typos still join, and that key is internal: it is
+    not shown, and the dashboard sets it to the name.
+    """
+    auth.require_user(request)
+    conn = _conn()
+    try:
+        added = db.staff_additions(conn)
+    finally:
+        conn.close()
+    out, seen = [], set()
+    for s in _file_staff():
+        key = (s.get("email") or s.get("name") or "").strip().lower()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        out.append({"origin": "file", "id": None, "name": s.get("name") or "",
+                    "email": s.get("email"), "title": s.get("title"),
+                    "office": s.get("office"), "created_by": None})
+    for a in added:
+        if a["email"] in seen:
+            continue    # the file has them too, and the file wins
+        seen.add(a["email"])
+        out.append({"origin": "dashboard", "id": a["id"], "name": a["name"],
+                    "email": a["email"], "title": a["title"],
+                    "office": a["office"], "created_by": a["created_by"]})
+    out.sort(key=lambda e: e["name"].lower())
+    return {"count": len(out), "entries": out}
+
+
+def _file_staff():
+    """config/staff.yaml's entries, as written. Empty when there is no file."""
+    path = pipeline.staff_path()
+    if not path.is_file():
+        return []
+    try:
+        return [s for s in (yaml.safe_load(path.read_text()) or []) if isinstance(s, dict)]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+@app.post("/api/staff")
+def staff_add(request: Request, payload: dict = Body(...)):
+    """Add one of our own people through the dashboard.
+
+    Never written back to config/staff.yaml; merged with it by
+    pipeline.load_staff. A staff entry decides who a card names as the person
+    to make an introduction, so the address must be one of ours: an outside
+    or mistyped domain would send that introduction somewhere else.
+    """
+    principal = auth.require_user(request)
+    _rate_limit(f"roster:{_client(request)}", ROSTER_PER_HOUR)
+
+    def field(name, limit):
+        return " ".join(str(payload.get(name) or "").split())[:limit]
+
+    name = field("name", 120)
+    email = field("email", 200).lower()
+    if not name:
+        raise HTTPException(400, "name is required")
+    if not _EMAIL.match(email):
+        raise HTTPException(400, "a valid email is required")
+    org = profile.PROFILE["org"]["email_domain"].strip().lower()
+    if org and not catalogue._ours(email.rpartition("@")[2]):
+        raise HTTPException(400, f"email must be an address at {org}")
+
+    for s in _file_staff():
+        if (s.get("email") or "").strip().lower() == email:
+            raise HTTPException(
+                409, f"already listed as '{s.get('name')}' in config/staff.yaml")
+    conn = _conn()
+    try:
+        dup = db.staff_exists(conn, email)
+        if dup is not None:
+            if not dup["retired"]:
+                raise HTTPException(409, f"already added as '{dup['name']}'")
+            conn.execute("UPDATE staff_entries SET retired = 0 WHERE id = ?",
+                         (dup["id"],))
+            conn.commit()
+            _reload_config()
+            return {"ok": True, "id": dup["id"], "restored": True,
+                    "note": f"{dup['name']} had been retired; active again"}
+        new_id = db.add_staff_entry(
+            conn, {"name": name, "email": email, "title": field("title", 120),
+                   "office": field("office", 120)},
+            created_by=principal.label)
+    finally:
+        conn.close()
+    _reload_config()
+    return {"ok": True, "id": new_id,
+            "note": "added; cards that name them as our contact now show this address"}
+
+
+@app.post("/api/staff/{entry_id}/retire")
+def staff_retire(request: Request, entry_id: int):
+    """Take a dashboard-added person off the staff list, keeping the record.
+    Entries in config/staff.yaml are removed by editing that file."""
+    auth.require_user(request)
+    _rate_limit(f"roster:{_client(request)}", ROSTER_PER_HOUR)
+    conn = _conn()
+    try:
+        cur = conn.execute(
+            "UPDATE staff_entries SET retired = 1 WHERE id = ?", (entry_id,))
+        conn.commit()
+        if not cur.rowcount:
+            raise HTTPException(404, "no such entry")
+    finally:
+        conn.close()
+    _reload_config()
+    return {"ok": True, "id": entry_id}
+
+
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -452,6 +574,17 @@ def _config():
     """
     stamp = _config_stamp()
     if _CONFIG["stamp"] != stamp:
+        # The staff added through the dashboard, before the roster resolves
+        # its our_contact names against them. On its own so a database
+        # problem costs those additions, not the whole config.
+        try:
+            conn = _conn()
+            try:
+                pipeline.use_staff_additions(db.staff_additions(conn))
+            finally:
+                conn.close()
+        except Exception:  # noqa: BLE001
+            pass
         try:
             sources, roster = pipeline.load_config()
         except Exception:  # noqa: BLE001
@@ -459,6 +592,12 @@ def _config():
         _CONFIG.update(stamp=stamp, sources=sources or {}, roster=roster,
                        contacts=pipeline.contact_index(roster))
     return _CONFIG
+
+
+def _reload_config():
+    """Make the next _config() call re-read everything. For a change the file
+    stamps cannot see: a staff entry added or retired in the database."""
+    _CONFIG["stamp"] = None
 
 
 def _sources_file():

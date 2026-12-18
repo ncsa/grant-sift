@@ -1,4 +1,4 @@
-// Who we know and Sources: browsable lists with add and retire.
+// Who we know, Our staff and Sources: browsable lists with add and retire.
 
 function openRoster(from) {
   closeMenus();
@@ -24,6 +24,21 @@ document.getElementById("sources-modal").addEventListener("click", e => {
   if (e.target === e.currentTarget) closeSources();
 });
 
+function openStaff(from) {
+  closeMenus();
+  showModal(document.getElementById("staff-modal"), document.getElementById("t-search"),
+            returnTarget(from) || document.getElementById("databtn"));
+  loadStaff();
+}
+function closeStaff() {
+  hideModal(document.getElementById("staff-modal"));
+}
+document.getElementById("open-staff").addEventListener("click", e => openStaff(e.currentTarget));
+document.getElementById("staff-close").addEventListener("click", closeStaff);
+document.getElementById("staff-modal").addEventListener("click", e => {
+  if (e.target === e.currentTarget) closeStaff();
+});
+
 document.getElementById("open-roster").addEventListener("click", e => openRoster(e.currentTarget));
 document.getElementById("roster-close").addEventListener("click", closeRoster);
 document.getElementById("roster-modal").addEventListener("click", e => {
@@ -33,11 +48,11 @@ document.getElementById("roster-modal").addEventListener("click", e => {
 // The roster and source lists are browsable, not just writable. A form you
 // cannot read back is one people fill in twice: without seeing that Sarita
 // Adve is already on the roster, the reasonable thing to do is add her again.
-let ROSTER = [], SOURCES = [];
+let ROSTER = [], SOURCES = [], STAFF = [];
 // Paged like the calls list. Both are filtered in the browser, so a page is
 // just a slice of the matches.
 const LIST_PAGE_SIZE = 25;
-let R_PAGE = 1, S_PAGE = 1;
+let R_PAGE = 1, S_PAGE = 1, T_PAGE = 1;
 const clampPage = (page, total) =>
   Math.min(Math.max(1, page), Math.max(1, Math.ceil(total / LIST_PAGE_SIZE)));
 const pageOf = (items, page) =>
@@ -46,10 +61,12 @@ const pageOf = (items, page) =>
 // A search should start from the first page of its results.
 function resetRosterPage() { R_PAGE = 1; renderRoster(); }
 function resetSourcePage() { S_PAGE = 1; renderSources(); }
+function resetStaffPage() { T_PAGE = 1; renderStaff(); }
 
 for (const [nav, list, turn] of [
   ["r-pager", "rlist", p => { R_PAGE = p; renderRoster(); }],
   ["s-pager", "slist", p => { S_PAGE = p; renderSources(); }],
+  ["t-pager", "tlist", p => { T_PAGE = p; renderStaff(); }],
 ]) {
   document.getElementById(nav).addEventListener("click", e => {
     const b = e.target.closest("[data-page]");
@@ -118,6 +135,44 @@ async function loadRoster() {
   }
 }
 
+function renderStaff() {
+  const q = (document.getElementById("t-search").value || "").trim().toLowerCase();
+  const hit = STAFF.filter(t =>
+    !q || [t.name, t.email, t.title, t.office].join(" ").toLowerCase().includes(q));
+  document.getElementById("t-count").textContent =
+    q ? `${hit.length} of ${STAFF.length}` : `${STAFF.length} on staff`;
+
+  T_PAGE = clampPage(T_PAGE, hit.length);
+  document.getElementById("tlist").innerHTML = hit.length
+    ? pageOf(hit, T_PAGE).map(t => `<div class="rrow">
+          <span class="nm">${esc(t.name)}</span>
+          ${t.origin === "dashboard" ? '<span class="pill added">added here</span>' : ""}
+          ${t.email ? `<a href="mailto:${esc(t.email)}">${esc(t.email)}</a>`
+                    : '<span class="sub">no address on file</span>'}
+          ${t.origin === "dashboard" && t.id
+            ? `<button class="vote" data-tretire="${t.id}">retire</button>` : ""}
+          <span class="sub">${esc([t.title, t.office].filter(Boolean).join(" · "))}</span>
+        </div>`).join("")
+    : (STAFF.length ? "<i>nothing matches that search</i>" : "<i>no staff listed yet</i>");
+  paintPager("t-pager", T_PAGE, hit.length, LIST_PAGE_SIZE);
+}
+
+async function loadStaff() {
+  try {
+    const r = await fetch("api/staff");
+    if (!r.ok) {
+      document.getElementById("tlist").innerHTML =
+        `<i>${r.status === 401 || r.status === 403
+          ? "sign in to browse staff" : "could not load staff"}</i>`;
+      return;
+    }
+    STAFF = (await r.json()).entries || [];
+    renderStaff();
+  } catch (e) {
+    document.getElementById("tlist").innerHTML = "<i>could not reach the server</i>";
+  }
+}
+
 function renderSources() {
   const q = (document.getElementById("s-search").value || "").trim().toLowerCase();
   const hit = SOURCES.filter(s =>
@@ -179,6 +234,7 @@ async function loadSources() {
 
 document.getElementById("r-search").addEventListener("input", resetRosterPage);
 document.getElementById("s-search").addEventListener("input", resetSourcePage);
+document.getElementById("t-search").addEventListener("input", resetStaffPage);
 
 document.getElementById("sform").addEventListener("submit", async e => {
   e.preventDefault();
@@ -253,5 +309,41 @@ document.getElementById("rlist").addEventListener("click", async e => {
   try {
     await fetch(`api/roster/${b.dataset.retire}/retire`, { method: "POST" });
     loadRoster();
+  } catch (err) { b.disabled = false; }
+});
+
+document.getElementById("tform").addEventListener("submit", async e => {
+  e.preventDefault();
+  const hint = document.getElementById("t-hint");
+  const body = {
+    name: document.getElementById("t-name").value,
+    email: document.getElementById("t-email").value,
+    title: document.getElementById("t-title").value,
+    office: document.getElementById("t-office").value,
+  };
+  hint.textContent = "adding...";
+  try {
+    const r = await fetch("api/staff", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(45000),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { hint.textContent = d.detail || `failed (${r.status})`; return; }
+    hint.textContent = d.note || "added";
+    ["t-name", "t-email", "t-title", "t-office"]
+      .forEach(i => { document.getElementById(i).value = ""; });
+    loadStaff();
+  } catch (err) {
+    hint.textContent = err.name === "TimeoutError" ? "timed out" : "could not reach the server";
+  }
+});
+
+document.getElementById("tlist").addEventListener("click", async e => {
+  const b = e.target.closest("[data-tretire]");
+  if (!b) return;
+  b.disabled = true;
+  try {
+    await fetch(`api/staff/${b.dataset.tretire}/retire`, { method: "POST" });
+    loadStaff();
   } catch (err) { b.disabled = false; }
 });

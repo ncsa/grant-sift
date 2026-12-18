@@ -97,7 +97,8 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") {
     closeMenus();
     const close = { "roster-modal": closeRoster,
-                    "sources-modal": closeSources, "chat-modal": closeChatPanel,
+                    "sources-modal": closeSources, "staff-modal": closeStaff,
+                    "chat-modal": closeChatPanel,
                     "digest-modal": closeDigests,
                     "scoring-modal": closeScoring }[topModal()?.id];
     if (close) close();
