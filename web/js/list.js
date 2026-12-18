@@ -12,6 +12,9 @@ let DL_FROM = "", DL_TO = "", DL_MIN = "", DL_MAX = "";
 let AW_MIN = "", AW_MAX = "", POSTED_DAYS = "", M_KIND = "", M_STATUS = "";
 // Minimum fit score, on the same bands as the Fit badge on each row.
 let MIN_FIT = "";
+// One of our people (their address, or name with none on file) and one roster
+// party (by name). Sent as their own params: roster names carry commas.
+let STAFF_F = "", PARTY = "";
 let PAGE = 1, PAGE_SIZE = 25;
 
 function deadlineRangeLabel() {
@@ -41,7 +44,8 @@ function postedSince() {
 // closed section still says it is narrowing the list.
 const ADV_CHIPS = ["rolling", "-voted-down"];
 function paintAdvancedCount() {
-  const n = [MIN_FIT, DL_FROM || DL_TO, AW_MIN || AW_MAX, POSTED_DAYS, M_KIND, M_STATUS]
+  const n = [MIN_FIT, DL_FROM || DL_TO, AW_MIN || AW_MAX, POSTED_DAYS, M_KIND, M_STATUS,
+             STAFF_F, PARTY]
     .filter(Boolean).length + ADV_CHIPS.filter(f => ACTIVE.has(f)).length;
   const el = document.getElementById("adv-count");
   el.textContent = n;
@@ -49,8 +53,39 @@ function paintAdvancedCount() {
   el.setAttribute("aria-label", `${n} on`);
 }
 
+// Is anything narrowing the list? Sort is not a filter, and Idea match has
+// its own off switch, so neither counts.
+function anyFilter() {
+  return !!(QUERY || AREA || FUNDER || DL_FROM || DL_TO || MIN_FIT || AW_MIN || AW_MAX
+            || POSTED_DAYS || M_KIND || M_STATUS || STAFF_F || PARTY || ACTIVE.size);
+}
+
+// Back to every open call: the search box, every picker and every chip.
+function clearFilters() {
+  QUERY = AREA = FUNDER = DL_FROM = DL_TO = MIN_FIT = "";
+  AW_MIN = AW_MAX = POSTED_DAYS = M_KIND = M_STATUS = STAFF_F = PARTY = "";
+  clearTimeout(QUERY_TIMER);
+  for (const id of ["q", "area", "funder", "dl-from", "dl-to", "fit", "award-min", "award-max",
+                    "posted", "match-kind", "match-status", "staff-pick", "party-pick"]) {
+    document.getElementById(id).value = "";
+  }
+  for (const id of ["award-min", "award-max"]) {
+    for (const o of document.getElementById(id).options) o.disabled = false;
+  }
+  syncDateBounds();
+  ACTIVE.clear();
+  document.querySelectorAll(".chip[data-filter]").forEach(c => c.setAttribute("aria-pressed", "false"));
+  if (!SORT_CHOSEN) {
+    SORT = "score";
+    document.getElementById("sort").value = SORT;
+  }
+  PAGE = 1;
+  render();
+}
+
 function queryParams() {
   paintAdvancedCount();
+  document.getElementById("clear-filters").hidden = !anyFilter();
   const p = new URLSearchParams({ sort: SORT, page: PAGE, page_size: PAGE_SIZE });
   if (QUERY) p.set("q", QUERY);
   if (AREA) p.set("area", AREA);
@@ -63,6 +98,8 @@ function queryParams() {
   if (POSTED_DAYS) p.set("posted_since", postedSince());
   if (M_KIND) p.set("match_kind", M_KIND);
   if (M_STATUS) p.set("match_status", M_STATUS);
+  if (STAFF_F) p.append("staff", STAFF_F);
+  if (PARTY) p.append("roster_contact", PARTY);
   if (ACTIVE.size) p.set("filters", [...ACTIVE].join(","));
   return p;
 }
@@ -129,6 +166,8 @@ async function render() {
     MIN_FIT ? `fit ${MIN_FIT}+` : "",
     awardRangeLabel(),
     POSTED_DAYS ? `added in the past ${POSTED_DAYS} days` : "",
+    STAFF_F ? `via ${staffName(STAFF_F)}` : "",
+    PARTY ? `matched to ${PARTY}` : "",
     data.total ? `Page ${data.page} of ${data.pages}` : "",
   ].filter(Boolean).join(" · ");
   const cnt = idea
@@ -257,6 +296,23 @@ document.getElementById("match-kind").addEventListener("change", e => {
 document.getElementById("match-status").addEventListener("change", e => {
   M_STATUS = e.target.value; PAGE = 1; render();
 });
+document.getElementById("staff-pick").addEventListener("change", e => {
+  STAFF_F = e.target.value; PAGE = 1; render();
+});
+const staffName = v =>
+  document.querySelector(`#staff-pick option[value="${CSS.escape(v)}"]`)?.dataset.name || v;
+// A typed name filters only once it is one the datalist offers: half a name
+// would otherwise empty the list on every keystroke. Clearing the box clears it.
+function onParty(e) {
+  const v = e.target.value.trim();
+  const known = [...document.getElementById("party-list").options].some(o => o.value === v);
+  const next = !v ? "" : known ? v : PARTY;
+  if (next === PARTY) return;
+  PARTY = next; PAGE = 1; render();
+}
+document.getElementById("party-pick").addEventListener("input", onParty);
+document.getElementById("party-pick").addEventListener("change", onParty);
+document.getElementById("clear-filters").addEventListener("click", clearFilters);
 function syncDateBounds() {
   const from = document.getElementById("dl-from");
   const to = document.getElementById("dl-to");
@@ -300,8 +356,10 @@ function setRoster(on) {
       ACTIVE.delete(f);
       document.querySelector(`.chip[data-filter="${f}"]`)?.setAttribute("aria-pressed", "false");
     }
-    AREA = M_KIND = M_STATUS = "";
-    for (const id of ["area", "match-kind", "match-status"]) document.getElementById(id).value = "";
+    AREA = M_KIND = M_STATUS = STAFF_F = PARTY = "";
+    for (const id of ["area", "match-kind", "match-status", "staff-pick", "party-pick"]) {
+      document.getElementById(id).value = "";
+    }
   }
   paintRoster();
   PAGE = 1;
