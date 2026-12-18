@@ -275,6 +275,16 @@
               <option value="prospect">Prospect</option>
             </select>
           </label>
+          <label class="field pick-f" data-roster>
+            <span class="flbl" title="Calls where this person is the one to make the introduction">Staff contact</span>
+            <select id="staff-pick" class="sortsel"><option value="">Anyone</option></select>
+          </label>
+          <label class="field pick-f" data-roster>
+            <span class="flbl" title="Calls matched to this collaborator or lead">Roster contact</span>
+            <input id="party-pick" class="sortsel" list="party-list" placeholder="Anyone"
+                   autocomplete="off" spellcheck="false">
+            <datalist id="party-list"></datalist>
+          </label>
         </div>
         <div class="chipgroup" role="group" aria-labelledby="g-show">
           <span class="glbl" id="g-show">Show</span>
@@ -296,6 +306,8 @@
         <span class="sr">: show every call instead</span>
       </button>
       <div class="tally" id="tally" aria-live="polite"></div>
+      <button type="button" class="linkbtn" id="clear-filters" hidden
+              title="Clear the search and every filter">Clear filters</button>
     </div>
     <label class="sortlbl">Sort by
       <select id="sort" class="sortsel">
@@ -541,7 +553,7 @@
 <script src="js/format.js?v=13"></script>
 <script src="js/icons.js?v=11"></script>
 <script src="js/rows.js?v=16"></script>
-<script src="js/list.js?v=14"></script>
+<script src="js/list.js?v=15"></script>
 <script src="js/ai.js?v=13"></script>
 <script src="js/ui.js?v=13"></script>
 <script src="js/ideafile.js?v=15"></script>
@@ -550,6 +562,6 @@
 <script src="js/account.js?v=11"></script>
 <script src="js/cards.js?v=13"></script>
 <script src="js/scoring.js?v=5"></script>
-<script src="js/main.js?v=20"></script>
+<script src="js/main.js?v=21"></script>
 </body>
 </html>
