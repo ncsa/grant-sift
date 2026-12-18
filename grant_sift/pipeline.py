@@ -54,8 +54,16 @@ def derive_status(entry):
     return "cold"
 
 
-def load_config(config_dir="config"):
+def load_config(config_dir="config", conn=None):
+    """sources.yaml and the roster, normalised.
+
+    Pass `conn` to bring in the staff added through the dashboard before the
+    roster's `our_contact` names are resolved (see use_staff_additions).
+    Without it, the staff list is whatever was last set.
+    """
     d = Path(config_dir)
+    if conn is not None:
+        use_staff_additions(db.staff_additions(conn))
     with open(d / "sources.yaml") as f:
         sources = yaml.safe_load(f)
     roster_path = Path(os.environ.get("GRANT_SIFT_ROSTER") or (d / "roster.yaml"))
@@ -130,17 +138,36 @@ def staff_path(d=Path("config")):
     return old if not new.is_file() and old.is_file() else new
 
 
+# Staff added through the dashboard (db.staff_entries). load_staff is called
+# deep inside normalise, roster_block and contact_index, none of which holds a
+# database connection, so whoever does hold one sets this: load_config(conn=)
+# for the web app and the CLI. One process, one database, so module state is
+# the honest scope for it.
+_STAFF_ADDITIONS = []
+
+
+def use_staff_additions(entries):
+    """Set the dashboard half of the staff list, as db.staff_additions gives it."""
+    global _STAFF_ADDITIONS
+    _STAFF_ADDITIONS = list(entries or [])
+
+
 def load_staff(d=Path("config")):
     """Our own people, keyed by the spelling `our_contact` uses.
 
     Deliberately NOT part of the roster: this is us, and a roster line naming
     our own staff as the domain partner makes the matcher match us to
     ourselves.
+
+    config/staff.yaml merged with the dashboard additions. The file is the
+    reviewed baseline, so where both have the same key the file wins.
     """
     path = staff_path(d)
-    if not path.is_file():
-        return {}
-    return {s["as_written"]: s for s in (yaml.safe_load(path.read_text()) or [])}
+    staff = ({s["as_written"]: s for s in (yaml.safe_load(path.read_text()) or [])}
+             if path.is_file() else {})
+    for s in _STAFF_ADDITIONS:
+        staff.setdefault(s["as_written"], s)
+    return staff
 
 
 # --------------------------------------------------------------------------

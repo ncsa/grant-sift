@@ -63,7 +63,7 @@ def cmd_ingest(conn, args):
 
 
 def cmd_assess(conn, args):
-    _, roster = pipeline.load_config(args.config)
+    _, roster = pipeline.load_config(args.config, conn)
     if getattr(args, "rematch", False):
         # A roster entry added today cannot retroactively match a record that
         # was scored before it existed. Only records that matched nobody could
@@ -113,7 +113,7 @@ def cmd_assess(conn, args):
 
 def cmd_digest(conn, args):
     stale = db.stale_sources(conn)
-    _, roster = pipeline.load_config()
+    _, roster = pipeline.load_config(conn=conn)
     items = pipeline.build_digest(conn, args.feed, since_days=args.since,
                                   roster=roster)
     body = pipeline.render_digest(args.feed, items, stale)

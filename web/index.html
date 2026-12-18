@@ -36,6 +36,10 @@
               <svg class="ico ic ic-blue" width="18" height="18" aria-hidden="true"><use href="icons.svg#users"/></svg>
               <span class="mtxt"><b>Who we know</b><small>Collaborator roster</small></span>
             </button>
+            <button type="button" class="mitem" role="menuitem" id="open-staff">
+              <svg class="ico ic ic-blue" width="18" height="18" aria-hidden="true"><use href="icons.svg#user"/></svg>
+              <span class="mtxt"><b>Our staff</b><small>Who makes the introduction</small></span>
+            </button>
             <button type="button" class="mitem" role="menuitem" id="open-sources">
               <svg class="ico ic ic-blue" width="18" height="18" aria-hidden="true"><use href="icons.svg#rss"/></svg>
               <span class="mtxt"><b>Sources</b><small>Funder pages and feeds we read</small></span>
@@ -375,6 +379,36 @@
   </div>
 </div>
 
+<div class="modal-backdrop" id="staff-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="staff-title">
+    <header>
+      <h2 id="staff-title">Our staff
+        <span class="infotip" tabindex="0" role="note" aria-label="About this list"
+              title="Our own people: the ones a card names as who already knows a collaborator and can make the introduction. Never matched to calls themselves."><svg class="ic" width="16" height="16" aria-hidden="true"><use href="icons.svg#info"/></svg></span></h2>
+      <button type="button" class="x" id="staff-close" aria-label="Close"><svg class="ic" width="16" height="16" aria-hidden="true"><use href="icons.svg#x"/></svg></button>
+    </header>
+    <details class="addbox">
+      <summary>Add someone who is not listed below</summary>
+    <form id="tform">
+      <input id="t-name" class="wide" placeholder="name, e.g. Jane Smith" maxlength="120" required>
+      <input id="t-email" class="wide" type="email" placeholder="email, e.g. jsmith@illinois.edu"
+             maxlength="200" required>
+      <input id="t-title" class="wide" placeholder="title, e.g. Research Programmer" maxlength="120">
+      <input id="t-office" class="wide" placeholder="office or group" maxlength="120">
+      <button class="vote" type="submit">Add staff</button>
+      <span class="hint" id="t-hint"></span>
+    </form>
+    </details>
+    <div class="browsebar">
+      <input id="t-search" class="wide" type="search"
+             placeholder="Search by name, email, title or office">
+      <span class="hint" id="t-count"></span>
+    </div>
+    <div class="rlist" id="tlist"></div>
+    <nav class="pager" id="t-pager" hidden aria-label="Staff pages"></nav>
+  </div>
+</div>
+
 <div class="modal-backdrop" id="roster-modal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="roster-title">
     <header>
@@ -509,10 +543,10 @@
 <script src="js/rows.js?v=16"></script>
 <script src="js/list.js?v=14"></script>
 <script src="js/ai.js?v=13"></script>
-<script src="js/ui.js?v=12"></script>
+<script src="js/ui.js?v=13"></script>
 <script src="js/ideafile.js?v=15"></script>
 <script src="js/idea.js?v=20"></script>
-<script src="js/panels.js?v=11"></script>
+<script src="js/panels.js?v=12"></script>
 <script src="js/account.js?v=11"></script>
 <script src="js/cards.js?v=13"></script>
 <script src="js/scoring.js?v=5"></script>
