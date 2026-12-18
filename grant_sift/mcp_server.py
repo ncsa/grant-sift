@@ -215,6 +215,8 @@ def search_opportunities(
     match_status: list[str] | None = None,
     solicitation_type: list[str] | None = None,
     min_axes: dict[str, int] | None = None,
+    staff: list[str] | None = None,
+    roster_contact: list[str] | None = None,
     sort: str = "",
     page: int = 1,
     page_size: int = 25,
@@ -244,6 +246,11 @@ def search_opportunities(
     $AXES.
     solicitation_type and min_axes need the scorer's extracted fields, so
     calls assessed before those existed drop out.
+    staff: our people, by email (or by name for one with no address on file);
+    keeps calls where any of them is the contact to make the introduction -
+    "what is on Rob's plate". roster_contact: roster parties by exact name;
+    keeps calls whose roster match is any of them. get_catalogue lists both,
+    with counts.
 
     sort: relevance (default with a query; only meaningful with one), score
     (default otherwise, the 0-100 $SCORE score - what
@@ -260,14 +267,17 @@ def search_opportunities(
         match_status=",".join(match_status or []),
         solicitation_type=",".join(solicitation_type or []),
         min_axes=",".join(f"{k}:{v}" for k, v in (min_axes or {}).items()),
+        staff=staff or [], roster_contact=roster_contact or [],
         sort=sort, page=page, page_size=min(max(1, page_size), 50)))
 
 
 @mcp.tool(annotations=_READ)
 def get_catalogue(ctx: Context) -> dict:
     """The catalogue at a glance: open, closing-soon and matched counts, every
-    funder (agency), listing source and research area with its count, the
-    deadline range, and sources that have stopped updating."""
+    funder (agency), listing source and research area with its count, our
+    staff and the roster parties calls matched (the values search's staff and
+    roster_contact take), the deadline range, and sources that have stopped
+    updating."""
     return _rest(ctx, "catalogue_facets")
 
 

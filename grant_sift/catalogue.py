@@ -174,6 +174,20 @@ def is_me(person_email, principal):
     return bool(netid) and pe.startswith(netid + "@")
 
 
+def person_key(p):
+    """How one of our people is named in a filter: the address, lowercased, or
+    the name where the staff list has no address for them."""
+    return ((p.get("email") or p.get("name") or "").strip().lower())
+
+
+def _people(raw):
+    """Repeated values as a lowercase set. Not a comma list: roster names carry
+    commas, as in "Praveen Kumar (PI, Civil and Environmental Engineering)"."""
+    if isinstance(raw, str):
+        raw = [raw]
+    return {v.strip().lower() for v in raw or () if v and v.strip()}
+
+
 def _via_me(o, principal):
     people = (o.get("contact") or {}).get("our_contact") or []
     return any(is_me(p.get("email"), principal) for p in people)
@@ -407,13 +421,19 @@ def search(conn, rows, principal, *, q="", ids=(), area="", funder="",
            deadline_from="", deadline_to="", filters=(), category="",
            source="", min_score=0, sort="", min_award=None, max_award=None,
            posted_since="", posted_before="", match_kind="", match_status="",
-           solicitation_type="", min_axes=""):
+           solicitation_type="", min_axes="", staff=(), roster_contact=()):
     """Filter, search and sort. Returns the matching rows, best first.
 
     funder, category, source, match_kind, match_status and solicitation_type
     take a comma list and match any of it. A filter with a leading minus is
     negated. A bound on a field a row does not have (award, deadline, an
     axis) drops that row: an unknown is not inside any range.
+
+    staff and roster_contact are lists, matching any. staff takes person_key
+    values (an address, or a name with none) and keeps calls whose card names
+    that person as our contact. roster_contact keeps calls whose roster match
+    is that party, by name. Neither is checked against a list: a name nobody
+    matches is an empty result, not an error.
     """
     unknown = [f for f in filters if f.removeprefix("-") not in FILTERS]
     if unknown:
@@ -431,6 +451,8 @@ def search(conn, rows, principal, *, q="", ids=(), area="", funder="",
     statuses = _any_of(match_status, MATCH_STATUSES, "match_status")
     types = _any_of(solicitation_type, SOLICITATION_TYPES, "solicitation_type")
     floors = _axis_floors(min_axes)
+    people = _people(staff)
+    parties = _people(roster_contact)
     preds = [_filter(f) for f in filters]
 
     my_sources, my_feeds = (mine(conn, principal)
@@ -460,6 +482,11 @@ def search(conn, rows, principal, *, q="", ids=(), area="", funder="",
         if statuses and (o["match_status"] or "").lower() not in statuses:
             continue
         if types and ((o.get("facts") or {}).get("solicitation_type") or "").lower() not in types:
+            continue
+        if parties and (o["match_name"] or "").strip().lower() not in parties:
+            continue
+        if people and not {person_key(p) for p in
+                           (o.get("contact") or {}).get("our_contact") or []} & people:
             continue
         if (min_award or max_award) and o["_award"] is None:
             continue
@@ -500,12 +527,31 @@ def search(conn, rows, principal, *, q="", ids=(), area="", funder="",
     return out
 
 
-def facets(conn, rows):
+def facets(conn, rows, staff=None):
     """The page header and the pickers: counts over the whole open
     catalogue, not the current filter, so the pickers do not shrink as you
-    narrow."""
-    areas, funders, sources = {}, {}, {}
+    narrow.
+
+    `staff` is pipeline.load_staff()'s list. Everyone on it is offered, with
+    a count of 0 where no open call names them, so the picker is the staff
+    list and not only whoever happens to be on a card today.
+    """
+    areas, funders, sources, parties = {}, {}, {}, {}
+    people = {}     # person_key -> {"name", "value", "count"}
+    for s in (staff or {}).values():
+        k = person_key(s)
+        if k and k not in people:
+            people[k] = {"name": s.get("name") or k, "value": k, "count": 0}
     for o in rows:
+        if o["match_name"]:
+            parties[o["match_name"]] = parties.get(o["match_name"], 0) + 1
+        # Keyed first, so one person listed twice on a card counts once.
+        for k, who in {person_key(p): p for p in
+                       (o.get("contact") or {}).get("our_contact") or []}.items():
+            if not k:
+                continue
+            people.setdefault(k, {"name": who.get("name") or k, "value": k, "count": 0})
+            people[k]["count"] += 1
         if o["match_domain"]:
             areas[o["match_domain"]] = areas.get(o["match_domain"], 0) + 1
         for f in o["_funders"]:
@@ -533,6 +579,8 @@ def facets(conn, rows):
         "areas": ranked(areas),
         "funders": ranked(funders, alpha=True),
         "sources": ranked(sources, alpha=True),
+        "staff": sorted(people.values(), key=lambda p: p["name"].lower()),
+        "roster_contacts": ranked(parties, alpha=True),
         "deadline_min": deadlines[0] if deadlines else None,
         "deadline_max": deadlines[-1] if deadlines else None,
         "filters": list(FILTERS),

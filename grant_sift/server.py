@@ -41,11 +41,12 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import urlparse
 
 import requests
 import yaml
-from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -1822,7 +1823,8 @@ def catalogue_facets(request: Request):
     auth.principal(request)
     conn = _conn()
     try:
-        return catalogue.facets(conn, catalogue.load(conn, _roster()))
+        rows = catalogue.load(conn, _roster())
+        return catalogue.facets(conn, rows, pipeline.load_staff())
     finally:
         conn.close()
 
@@ -1848,6 +1850,10 @@ def list_opportunities(
     match_status: str = "",
     solicitation_type: str = "",
     min_axes: str = "",
+    # Annotated, so a direct call (the MCP tools) that leaves these out gets
+    # None rather than FastAPI's Query marker.
+    staff: Annotated[list[str] | None, Query()] = None,
+    roster_contact: Annotated[list[str] | None, Query()] = None,
     sort: str = "",
     page: int = 1,
     page_size: int = 25,
@@ -1858,7 +1864,10 @@ def list_opportunities(
     my-sources, my-digests; a leading - excludes. funder, category, source,
     match_kind, match_status and solicitation_type are comma lists matching
     any. Awards are USD, 0 for no bound; posted_* bound first_seen; min_axes
-    is axis:floor pairs. ids fetches particular calls, e.g. a shelf."""
+    is axis:floor pairs. ids fetches particular calls, e.g. a shelf.
+    staff and roster_contact repeat (?staff=a&staff=b), not comma lists,
+    because roster names carry commas: staff takes an address (or a name
+    with none on file), roster_contact a roster party's name."""
     principal = auth.principal(request)
     page_size = max(1, min(int(page_size), _PAGE_MAX))
     conn = _conn()
@@ -1873,7 +1882,8 @@ def list_opportunities(
                 min_award=min_award, max_award=max_award,
                 posted_since=posted_since, posted_before=posted_before,
                 match_kind=match_kind, match_status=match_status,
-                solicitation_type=solicitation_type, min_axes=min_axes)
+                solicitation_type=solicitation_type, min_axes=min_axes,
+                staff=staff, roster_contact=roster_contact)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
     finally:

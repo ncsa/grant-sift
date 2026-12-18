@@ -28,6 +28,26 @@ function boot(cat) {
   });
   if (!cat.funders.length) fsel.disabled = true;
 
+  // Our staff, everyone on the list with how many open calls name them; and
+  // the roster parties calls matched, for the type-ahead.
+  const tsel = document.getElementById("staff-pick");
+  (cat.staff || []).forEach(({ name, value, count }) => {
+    const opt = document.createElement("option");
+    opt.value = value;
+    opt.dataset.name = name;
+    opt.textContent = `${name} (${count})`;
+    tsel.appendChild(opt);
+  });
+  if (!(cat.staff || []).length) tsel.disabled = true;
+  const plist = document.getElementById("party-list");
+  (cat.roster_contacts || []).forEach(({ name, count }) => {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.label = `${count} ${count === 1 ? "call" : "calls"}`;
+    plist.appendChild(opt);
+  });
+  if (!(cat.roster_contacts || []).length) document.getElementById("party-pick").disabled = true;
+
   // Bound the pickers to the live catalogue so they are not scrolling
   // through 1990. Tightened further as each end of the range is set.
   if (cat.deadline_min) {
